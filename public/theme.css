@@ -1,0 +1,70 @@
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+  animation-timing-function: ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}
+
+body {
+  min-height: 100vh;
+  color: #223c30;
+  background:
+    radial-gradient(ellipse at 5% 10%, #dbe7d8, transparent 45%),
+    radial-gradient(ellipse at 95% 45%, #ead8c4, transparent 45%),
+    #faf7ef;
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+
+.glass,
+.panel {
+  border: 1px solid rgba(86, 68, 48, 0.22);
+  border-radius: 20px;
+  background: linear-gradient(145deg, #fffffce0, #fffcf474);
+  box-shadow: inset 0 1px 0 white, 0 12px 32px rgba(62, 51, 37, 0.08);
+  backdrop-filter: blur(12px);
+}
+
+.hero.glass {
+  background: linear-gradient(125deg, #fffdf3d9, #ffffff66 55%, #d4e3d2b3);
+}
+
+nav a,
+.meta {
+  color: #72513c;
+}
+
+button:not(.danger):not(:disabled),
+a.button.primary,
+nav ~ section a.button {
+  background: #285440;
+  color: #fffdf6;
+}
+
+button:not(.danger):not(:disabled):hover,
+a.button.primary:hover,
+nav ~ section a.button:hover {
+  background: #193e2d;
+}
+
+input,
+textarea,
+select {
+  border-color: rgba(86, 68, 48, 0.32);
+  background: #fffcf2;
+  color: #223c30;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid #285440;
+  outline-offset: 3px;
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OneHelp Talent Resource</title>
+<link rel="stylesheet" href="/theme.css"><style>
+*{box-sizing:border-box}body{margin:0;color:#233e30;font-family:"Segoe UI",sans-serif}
+main{min-height:100vh;display:grid;place-items:center;padding:24px}
+.brand{font:600 17px "Segoe UI",sans-serif;color:#74533e}
+.panel{width:min(620px,100%);padding:clamp(24px,7vw,64px)}
+h1,.intro strong{font:500 clamp(38px,6vw,68px)/1.1 Georgia,serif;letter-spacing:-.04em}
+h1{margin:16px 0 36px}.actions{display:flex;gap:12px;flex-wrap:wrap}
+.actions a{border-radius:9px;padding:14px 18px;text-decoration:none;background:#295640;color:white;font-weight:600}
+.actions a:last-child{background:#f4eadc;color:#624933;border:1px solid #c7b9a6}
+a:focus-visible{outline:3px solid #72513c;outline-offset:3px}
+.intro{position:fixed;inset:0;z-index:1;display:grid;place-items:center;text-align:center;padding:22px;
+background:radial-gradient(ellipse at 20% 20%,#dce8d8,transparent 60%),radial-gradient(ellipse at 90% 85%,#ead8c4,transparent 55%),#faf7ef;
+animation:curtain 3.1s both;pointer-events:none}
+.intro strong{animation:brand 3.1s both}.choice{animation:choices 3.5s both}
+@keyframes brand{0%{opacity:0;filter:blur(8px)}40%,66%{opacity:1;filter:blur(0)}100%{opacity:0;filter:blur(12px)}}
+@keyframes curtain{0%,68%{opacity:1}99%{opacity:0}100%{visibility:hidden;opacity:0}}
+@keyframes choices{0%,70%{visibility:hidden;opacity:0}100%{visibility:visible;opacity:1}}
+@media(prefers-reduced-motion:reduce){.intro{display:none}.choice{animation:none}}
+</style></head><body><div class="intro" aria-hidden="true"><strong>OneHelp Talent Resource</strong></div>
+<main><section class="choice panel glass"><div class="brand">OneHelp Talent Resource</div><h1>Welcome to OneHelp</h1>
+<div class="actions"><a href="/candidate.html">Continue as a Candidate</a><a href="/hr.html">Continue as HR</a></div></section></main></body></html>

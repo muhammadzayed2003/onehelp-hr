@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OneHelp | Careers and Recruitment</title>
+
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #223c30;
+      --green: #285440;
+      --brown: #72513c;
+      --muted: #4c5c51;
+      --line: rgba(86, 68, 48, 0.22);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse at 5% 10%, #dbe7d8, transparent 45%),
+        radial-gradient(ellipse at 95% 45%, #ead8c4, transparent 45%),
+        #faf7ef;
+      font-family: "Segoe UI", Arial, sans-serif;
+    }
+
+    .container {
+      width: min(1120px, calc(100% - 36px));
+      margin-inline: auto;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 24px;
+      padding-block: 24px;
+    }
+
+    .brand {
+      color: var(--green);
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.06em;
+    }
+
+    .credit {
+      margin: 0;
+      color: var(--brown);
+      font-size: 14px;
+    }
+
+    main { padding-bottom: 56px; }
+
+    .glass {
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      background: linear-gradient(145deg, rgba(255, 255, 252, 0.88), rgba(255, 252, 244, 0.46));
+      box-shadow: inset 0 1px 0 white, 0 12px 32px rgba(62, 51, 37, 0.08);
+      backdrop-filter: blur(12px);
+    }
+
+    .hero {
+      padding: clamp(28px, 7vw, 80px);
+      background: linear-gradient(125deg, #fffdf3d9, #ffffff66 55%, #d4e3d2b3);
+    }
+
+    .platform {
+      margin: 0 0 20px;
+      color: var(--brown);
+      font-size: 15px;
+      font-weight: 650;
+    }
+
+    h1, h2, h3 { margin: 0; }
+
+    h1, h2 {
+      font-family: Georgia, serif;
+      font-weight: 500;
+      line-height: 1.08;
+    }
+
+    h1 {
+      font-size: clamp(48px, 9vw, 96px);
+      letter-spacing: -0.055em;
+    }
+
+    h2 { font-size: clamp(27px, 4vw, 40px); }
+
+    .hero-copy {
+      max-width: 560px;
+      margin: 20px 0 28px;
+      color: var(--muted);
+      font-size: clamp(17px, 2.5vw, 21px);
+      line-height: 1.55;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 48px;
+      padding: 12px 20px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fffcf2;
+      color: var(--brown);
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    .primary {
+      background: var(--green);
+      color: #fffdf6;
+    }
+
+    .button:hover { background: #f2e9da; }
+    .primary:hover { background: #193e2d; }
+
+    .tools { margin-top: 34px; }
+
+    .tool-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 18px;
+    }
+
+    .tool {
+      display: block;
+      padding: 24px;
+      color: inherit;
+      text-decoration: none;
+    }
+
+    a.tool:hover {
+      border-color: var(--green);
+      background: #f3f8ef;
+    }
+
+    .tool h3 { font-size: 21px; }
+
+    .tool p, .team p {
+      margin: 8px 0 0;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+
+    .wide { grid-column: 1 / -1; }
+
+    .team {
+      margin-top: 34px;
+      padding: 24px;
+    }
+
+    .team p { max-width: 630px; }
+
+    .status {
+      display: inline-block;
+      margin-top: 10px;
+      color: var(--brown);
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    a:focus-visible {
+      outline: 2px solid var(--green);
+      outline-offset: 4px;
+    }
+
+    @media (max-width: 620px) {
+      .tool-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+  <link rel="stylesheet" href="/theme.css">
+  <script defer src="/navigation.js"></script>
+</head>
+
+<body>
+  <header class="container topbar">
+    <span class="brand">OneHelp</span>
+    <p class="credit">Made by Candidate: <strong>Muhammad Zayed</strong></p>
+  </header>
+
+  <main class="container">
+    <section class="hero glass" aria-labelledby="hero-title">
+      <p class="platform">OneHelp Human Resource Platform</p>
+      <h1 id="hero-title">We hire talent.</h1>
+      <p class="hero-copy">
+        We connect real estate with AI to help property teams turn better
+        information into better decisions.
+      </p>
+      <div class="actions"><a class="button" href="/">Switch role</a>
+        <a class="button primary" href="/apply.html?from=hr">Apply for a Job</a>
+      </div>
+    </section>
+
+    <section class="tools" aria-labelledby="tools-title">
+      <h2 id="tools-title">HR Tools and Screening System</h2>
+
+      <div class="tool-grid">
+        <a class="tool glass" href="/manage-jobs.html">
+          <h3>Manage Jobs</h3>
+          <p>Post vacancies and manage open positions.</p>
+        </a>
+
+        <a class="tool glass" href="/received-cvs"><h3>Received CVs</h3><p>Review applications and download submitted CVs.</p></a>
+
+        <a class="tool glass wide" href="/ai-manager"><h3>AI Manager</h3><p>View recruitment automations, the talent pool and HR approvals.</p></a>
+      </div>
+    </section>
+
+
+  </main>
+</body>
+</html>

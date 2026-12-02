@@ -1,0 +1,8 @@
+Copyright 2026 Muhammad Zayed. All rights reserved.
+
+The original OneHelp application source is available for inspection. Running,
+deploying, modifying, distributing, or incorporating it into another project
+requires prior written permission from the copyright holder, except as
+permitted by applicable law or GitHub's Terms of Service.
+
+Third-party components remain subject to their respective licenses.

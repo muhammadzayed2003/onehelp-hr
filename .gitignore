@@ -1,0 +1,15 @@
+*
+!/.gitignore
+!/server.js
+!/screening.js
+!/onehelp-mail.js
+!/package.json
+!/package-lock.json
+!/public/
+!/public/index.html
+!/public/candidate.html
+!/public/hr.html
+!/public/theme.css
+!/public/navigation.js
+!/LICENSE.txt
+!/send-onehelp-mail.ps1
