@@ -1,10 +1,10 @@
 const express = require("express");
 const path = require("node:path");
 const { randomBytes, timingSafeEqual } = require("node:crypto");
-const { DatabaseSync } = require("node:sqlite");
+const { query, transaction, initializeDatabase } = require("./database");
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
 const passcode = process.env.ONEHELP_HR_PASSCODE;
 
 if (!passcode || passcode.length < 8) {
@@ -12,51 +12,43 @@ if (!passcode || passcode.length < 8) {
   process.exit(1);
 }
 
-const db = new DatabaseSync(path.join(__dirname, "onehelp.db"));
+app.set("trust proxy", 1);
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS jobs (
-    id INTEGER PRIMARY KEY,
-    title TEXT NOT NULL,
-    description TEXT NOT NULL,
-    skills TEXT NOT NULL,
-    is_open INTEGER NOT NULL DEFAULT 1,
-    location TEXT NOT NULL DEFAULT '',
-    employment_type TEXT NOT NULL DEFAULT ''
-  )
-`);
+function prepare(sql) {
+  let index = 0;
+  const text = sql.replace(/\?/g, () => "$" + (++index));
 
-const columns = new Set(
-  db.prepare("PRAGMA table_info(jobs)").all().map((column) => column.name)
-);
-
-if (!columns.has("location")) {
-  db.exec("ALTER TABLE jobs ADD COLUMN location TEXT NOT NULL DEFAULT ''");
+  return {
+    async all(...params) {
+      return (await query(text, params)).rows;
+    },
+    async get(...params) {
+      return (await query(text, params)).rows[0];
+    },
+    async run(...params) {
+      return { changes: (await query(text, params)).rowCount };
+    }
+  };
 }
-
-if (!columns.has("employment_type")) {
-  db.exec("ALTER TABLE jobs ADD COLUMN employment_type TEXT NOT NULL DEFAULT ''");
-}
-
-const listJobs = db.prepare(`
+const listJobs = prepare(`
   SELECT id, title, description, skills, location, employment_type
   FROM jobs
   WHERE is_open = 1
   ORDER BY id DESC
 `);
 
-const findJob = db.prepare(`
+const findJob = prepare(`
   SELECT id, title, description, skills, location, employment_type
   FROM jobs
   WHERE id = ? AND is_open = 1
 `);
 
-const insertJob = db.prepare(`
+const insertJob = prepare(`
   INSERT INTO jobs (title, description, skills, location, employment_type)
   VALUES (?, ?, ?, ?, ?)
 `);
 
-const closeJob = db.prepare(`
+const closeJob = prepare(`
   UPDATE jobs SET is_open = 0 WHERE id = ? AND is_open = 1
 `);
 
@@ -172,7 +164,7 @@ function jobDetails(job) {
   const skills = escapeHtml(JSON.parse(job.skills).join(", "));
 
   return `
-    <p class="meta">${location} · ${type}</p>
+    <p class="meta">${location} Ã‚Â· ${type}</p>
     <p class="description">${escapeHtml(job.description)}</p>
     <p><strong>Required skills</strong> ${skills}</p>`;
 }
@@ -191,7 +183,7 @@ function loginPage(error = "", destination = "/manage-jobs.html") {
     </form>`);
 }
 
-app.post("/hr/login", (req, res) => {
+app.post("/hr/login", async (req, res) => {
   const entered = Buffer.from(readField(req.body, "passcode"));
   const expected = Buffer.from(passcode);
   const destination = ["/ai-manager", "/received-cvs"].includes(req.body?.destination) ? req.body.destination : "/manage-jobs.html";
@@ -220,6 +212,7 @@ app.post("/hr/login", (req, res) => {
   res.cookie("onehelp_hr", id, {
     httpOnly: true,
     sameSite: "strict",
+    secure: Boolean(process.env.RENDER),
     maxAge: sessionDuration,
     path: "/",
   });
@@ -227,39 +220,33 @@ app.post("/hr/login", (req, res) => {
   res.redirect(303, destination);
 });
 
-app.post("/hr/logout", requireHrAction, (req, res) => {
+app.post("/hr/logout", requireHrAction, async (req, res) => {
   sessions.delete(req.hrSession.id);
   res.clearCookie("onehelp_hr", { path: "/" });
   res.redirect(303, "/manage-jobs.html");
 });
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS email_settings (
-    id INTEGER PRIMARY KEY CHECK(id = 1),
-    sender TEXT NOT NULL,
-    hr_inbox TEXT NOT NULL
-  )
-`);
-const getEmailSettings = db.prepare("SELECT sender, hr_inbox FROM email_settings WHERE id = 1");
-const saveEmailSettings = db.prepare(`
+
+const getEmailSettings = prepare("SELECT sender, hr_inbox FROM email_settings WHERE id = 1");
+const saveEmailSettings = prepare(`
   INSERT INTO email_settings (id, sender, hr_inbox) VALUES (1, ?, ?)
   ON CONFLICT(id) DO UPDATE SET hr_inbox = excluded.hr_inbox
 `);
 
-app.post("/hr/email-settings", requireHrAction, (req, res) => {
-  const existing = getEmailSettings.get();
+app.post("/hr/email-settings", requireHrAction, async (req, res) => {
+  const existing = await getEmailSettings.get();
   const sender = existing?.sender || readField(req.body, "sender");
   const inbox = existing ? readField(req.body, "hrInbox") : sender;
   const valid = value => value.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value);
   if (!valid(sender) || !valid(inbox)) {
     return res.redirect(303, "/manage-jobs.html?result=email-invalid#email-settings");
   }
-  saveEmailSettings.run(sender, inbox);
+  await saveEmailSettings.run(sender, inbox);
   res.redirect(303, "/manage-jobs.html?result=email-saved#email-settings");
 });
 
-function emailSettingsForm(session, result) {
-  const settings = getEmailSettings.get();
+async function emailSettingsForm(session, result) {
+  const settings = await getEmailSettings.get();
   const feedback = new Map([
     ["email-saved", "Email settings saved."],
     ["email-invalid", "Enter a valid email address."]
@@ -277,13 +264,13 @@ function emailSettingsForm(session, result) {
   </details>`;
 }
 
-app.get("/manage-jobs.html", (req, res) => {
+app.get("/manage-jobs.html", async (req, res) => {
   res.set("Cache-Control", "no-store");
 
   const session = getSession(req);
   if (!session) return res.send(loginPage());
 
-  const jobs = listJobs.all();
+  const jobs = await listJobs.all();
   const messages = new Map([
     ["saved", "Vacancy posted successfully."],
     ["deleted", "Job removed from the open vacancies."],
@@ -291,7 +278,7 @@ app.get("/manage-jobs.html", (req, res) => {
   ]);
   const message = messages.get(req.query.result);
 
-  const publicOrigin = process.env.ONEHELP_PUBLIC_ORIGIN || (req.protocol + "://" + req.get("host"));
+  const publicOrigin = process.env.ONEHELP_PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL || (req.protocol + "://" + req.get("host"));
   const cards = jobs.map((job) => `
     <article class="panel job">
       <h3>${escapeHtml(job.title)}</h3>
@@ -325,7 +312,7 @@ app.get("/manage-jobs.html", (req, res) => {
     <h1>Manage Jobs</h1>
     ${message ? `<p class="notice" role="status">${message}</p>` : ""}
 
-    ${emailSettingsForm(session, req.query.result)}
+    ${await emailSettingsForm(session, req.query.result)}
     <section class="stack" aria-label="Open vacancies">
       <h2>Open vacancies (${jobs.length})</h2>
       ${cards ? `<div class="grid">${cards}</div>` : "<p>No open vacancies.</p>"}
@@ -353,7 +340,7 @@ app.get("/manage-jobs.html", (req, res) => {
     </section>`));
 });
 
-app.post("/jobs", requireHrAction, (req, res) => {
+app.post("/jobs", requireHrAction, async (req, res) => {
   const title = readField(req.body, "title");
   const location = readField(req.body, "location");
   const employmentType = readField(req.body, "employmentType");
@@ -370,22 +357,22 @@ app.post("/jobs", requireHrAction, (req, res) => {
     return res.redirect(303, "/manage-jobs.html?result=invalid");
   }
 
-  insertJob.run(title, description, JSON.stringify(skills), location, employmentType);
+  await insertJob.run(title, description, JSON.stringify(skills), location, employmentType);
   res.redirect(303, "/manage-jobs.html?result=saved");
 });
 
-app.post("/hr/jobs/:id/delete", requireHrAction, (req, res) => {
+app.post("/hr/jobs/:id/delete", requireHrAction, async (req, res) => {
   const id = Number(req.params.id);
 
-  if (!Number.isSafeInteger(id) || id < 1 || closeJob.run(id).changes === 0) {
+  if (!Number.isSafeInteger(id) || id < 1 || (await closeJob.run(id)).changes === 0) {
     return res.status(404).send("Open vacancy not found.");
   }
 
   res.redirect(303, "/manage-jobs.html?result=deleted");
 });
 
-app.get("/api/jobs", (_req, res) => {
-  res.json(listJobs.all().map((job) => ({
+app.get("/api/jobs", async (_req, res) => {
+  res.json((await listJobs.all()).map((job) => ({
     ...job,
     skills: JSON.parse(job.skills),
   })));
@@ -393,8 +380,8 @@ app.get("/api/jobs", (_req, res) => {
 
 function hrQuery(req) { return req.query.from === "hr" ? "?from=hr" : ""; }
 
-app.get("/apply.html", (req, res) => {
-  const jobs = listJobs.all();
+app.get("/apply.html", async (req, res) => {
+  const jobs = await listJobs.all();
 
   const cards = jobs.map((job) => `
     <article class="panel job">
@@ -418,35 +405,19 @@ const receiveResume = multer({
   limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 4, fieldSize: 1024 }
 }).single("resume");
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS applications (
-    id INTEGER PRIMARY KEY,
-    job_id INTEGER NOT NULL REFERENCES jobs(id),
-    name TEXT NOT NULL,
-    email TEXT NOT NULL,
-    phone TEXT NOT NULL,
-    resume_pdf BLOB NOT NULL,
-    submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )
-`);
+
 
 const { screenResume } = require("./screening");
-db.exec(`
-  CREATE TABLE IF NOT EXISTS cv_screenings (
-    application_id INTEGER PRIMARY KEY REFERENCES applications(id),
-    result TEXT,
-    problem TEXT
-  )
-`);
 
-const nextApplication = db.prepare(`
+
+const nextApplication = prepare(`
   SELECT a.id, a.resume_pdf, j.skills FROM applications a
   JOIN jobs j ON j.id = a.job_id
   LEFT JOIN cv_screenings s ON s.application_id = a.id
   WHERE s.application_id IS NULL ORDER BY a.id LIMIT 1
 `);
 
-const recordScreening = db.prepare(`
+const recordScreening = prepare(`
   INSERT INTO cv_screenings (application_id, result, problem) VALUES (?, ?, ?)
 `);
 
@@ -456,7 +427,7 @@ async function screenPendingApplications() {
   screeningActive = true;
   try {
     let entry;
-    while ((entry = nextApplication.get())) {
+    while ((entry = await nextApplication.get())) {
       let result = null;
       let problem = null;
       try {
@@ -467,7 +438,7 @@ async function screenPendingApplications() {
         problem = httpStatus ? "Gemini returned HTTP " + httpStatus[1] :
           "Check the PDF and retry screening.";
       }
-      if (db.prepare("SELECT 1 FROM applications WHERE id=?").get(entry.id)) recordScreening.run(entry.id, result, problem);
+      if (await prepare("SELECT 1 FROM applications WHERE id=?").get(entry.id)) await recordScreening.run(entry.id, result, problem);
     }
   } catch (error) {
     console.error("Screening queue stopped:", error.message);
@@ -490,18 +461,16 @@ function screeningDetails(entry, session) {
     </form>`;
 }
 
-const resetFailedScreening = db.prepare("DELETE FROM cv_screenings WHERE application_id = ? AND problem IS NOT NULL");
-app.post("/hr/applications/:id/retry", requireHrAction, (req, res) => {
+const resetFailedScreening = prepare("DELETE FROM cv_screenings WHERE application_id = ? AND problem IS NOT NULL");
+app.post("/hr/applications/:id/retry", requireHrAction, async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) return res.sendStatus(400);
-  resetFailedScreening.run(id);
+  await resetFailedScreening.run(id);
   void screenPendingApplications();
   res.redirect(303, "/received-cvs");
 });
 
-if (!db.prepare("PRAGMA table_info(applications)").all().some(column => column.name === "source")) {
-  db.exec("ALTER TABLE applications ADD COLUMN source TEXT NOT NULL DEFAULT 'form'");
-}
+
 
 function sourceName(value) {
   if (typeof value !== "string" || !/^[a-z0-9][a-z0-9 _-]{0,39}$/i.test(value)) return "form";
@@ -512,20 +481,15 @@ function sourceLabel(value) {
   return Object.hasOwn(names,value) ? names[value] : value;
 }
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS application_counter (slot INTEGER PRIMARY KEY, last_id INTEGER NOT NULL);
-  INSERT OR IGNORE INTO application_counter SELECT 1,coalesce(max(id),0) FROM applications;
-  CREATE TRIGGER IF NOT EXISTS advance_application_counter AFTER INSERT ON applications
-  BEGIN UPDATE application_counter SET last_id=max(last_id,new.id) WHERE slot=1; END;
-`);
-const saveApplication = db.prepare(`
-  INSERT INTO applications (id, job_id, name, email, phone, resume_pdf, source)
-  SELECT (SELECT last_id+1 FROM application_counter WHERE slot=1), id, ?, ?, ?, ?, ? FROM jobs WHERE id = ? AND is_open = 1
+
+const saveApplication = prepare(`
+  INSERT INTO applications (job_id, name, email, phone, resume_pdf, source)
+  SELECT id, ?, ?, ?, ?, ? FROM jobs WHERE id = ? AND is_open = 1
 `);
 
 app.post("/applications", handleApplication);
 function handleApplication(req, res, next) {
-  receiveResume(req, res, (error) => {
+  receiveResume(req, res, async (error) => {
     function showProblem(message, status = 400) {
       return res.status(status).send(page("Application", `
         <a href="/apply.html${hrQuery(req)}">Back to vacancies</a>
@@ -554,7 +518,7 @@ function handleApplication(req, res, next) {
     if (!Number.isSafeInteger(jobId) || jobId < 1) return showProblem("Select an open vacancy.");
 
     try {
-      const result = saveApplication.run(name, email, phone, pdf, sourceName(req.query.source), jobId);
+      const result = await saveApplication.run(name, email, phone, pdf, sourceName(req.query.source), jobId);
       if (!result.changes) return showProblem("This vacancy has closed.", 409);
       void screenPendingApplications();
       return res.redirect(303, "/application-received" + hrQuery(req));
@@ -564,12 +528,7 @@ function handleApplication(req, res, next) {
   });
 }
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS hr_approvals (
-    application_id INTEGER PRIMARY KEY REFERENCES applications(id),
-    approved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )
-`);
+
 
 function screeningOutcome(entry) {
   if (!entry.result) return "pending";
@@ -587,7 +546,7 @@ function cardMark(entry) {
   return `<span class="cv-mark ${outcome}" aria-hidden="true">${symbol}</span><span class="sr-only">${label}</span>`;
 }
 
-const receivedApplications = db.prepare(`
+const receivedApplications = prepare(`
   SELECT a.id, a.name, a.email, a.phone, a.submitted_at, a.source, j.title, s.result, s.problem, h.approved_at
   FROM applications AS a JOIN jobs AS j ON j.id = a.job_id
   LEFT JOIN cv_screenings s ON s.application_id = a.id
@@ -595,12 +554,12 @@ const receivedApplications = db.prepare(`
   ORDER BY a.id DESC
 `);
 
-app.get("/received-cvs", (req, res) => {
+app.get("/received-cvs", async (req, res) => {
   res.set("Cache-Control", "no-store");
   const session = getSession(req);
   if (!session) return res.send(loginPage("", "/received-cvs"));
 
-  const applications = receivedApplications.all();
+  const applications = await receivedApplications.all();
   const cards = applications.map((entry) => `
     <article class="panel cv-card">${cardMark(entry)}
       <h2>${escapeHtml(entry.name)}</h2>
@@ -635,37 +594,32 @@ function removeButton(id, session, from) {
     <button type="submit" class="danger">Remove application</button></form>`;
 }
 
-app.post("/hr/applications/:id/remove", requireHrAction, (req,res) => {
+app.post("/hr/applications/:id/remove", requireHrAction, async (req,res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) return res.sendStatus(400);
   const destinations = ["/received-cvs","/ai-manager/talent","/ai-manager/approval","/ai-manager/workflow"];
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    for (const table of ["mail_attempts","screening_email_receipts","hr_approvals","cv_screenings"]) {
-      db.prepare("DELETE FROM "+table+" WHERE application_id=?").run(id);
+  await transaction(async (client) => {
+    for (const table of ["mail_attempts", "screening_email_receipts", "hr_approvals", "cv_screenings"]) {
+      await client.query("DELETE FROM " + table + " WHERE application_id=$1", [id]);
     }
-    db.prepare("DELETE FROM applications WHERE id=?").run(id);
-    db.exec("COMMIT");
-  } catch (e) {
-    db.exec("ROLLBACK");
-    throw e;
-  }
+    await client.query("DELETE FROM applications WHERE id=$1", [id]);
+  });
   res.redirect(303,destinations.includes(req.body.from) ? req.body.from : "/received-cvs");
 });
 
-const findResume = db.prepare("SELECT resume_pdf FROM applications WHERE id = ?");
-app.get("/received-cvs/:id/pdf", (req, res) => {
+const findResume = prepare("SELECT resume_pdf FROM applications WHERE id = ?");
+app.get("/received-cvs/:id/pdf", async (req, res) => {
   res.set("Cache-Control", "no-store");
   if (!getSession(req)) return res.status(403).send("Sign in to Received CVs to download this file.");
   const id = Number(req.params.id);
-  const entry = Number.isSafeInteger(id) && id > 0 ? findResume.get(id) : null;
+  const entry = Number.isSafeInteger(id) && id > 0 ? await findResume.get(id) : null;
   if (!entry) return res.status(404).send("CV not found.");
   res.attachment(`application-${id}.pdf`);
   res.set("X-Content-Type-Options", "nosniff");
   res.send(Buffer.from(entry.resume_pdf));
 });
 
-app.get("/application-received", (req, res) => {
+app.get("/application-received", async (req, res) => {
   res.send(page("Application received", `
     <a href="/apply.html${hrQuery(req)}">Back to vacancies</a>
     <h1>Application received</h1>
@@ -673,9 +627,9 @@ app.get("/application-received", (req, res) => {
   `));
 });
 
-app.get("/apply/:id", (req, res) => {
+app.get("/apply/:id", async (req, res) => {
   const id = Number(req.params.id);
-  const job = Number.isSafeInteger(id) && id > 0 ? findJob.get(id) : null;
+  const job = Number.isSafeInteger(id) && id > 0 ? await findJob.get(id) : null;
 
   if (!job) {
     return res.status(404).send(page("Vacancy unavailable", `
@@ -706,35 +660,29 @@ const talentSql = `
   FROM applications a JOIN jobs j ON j.id = a.job_id
   JOIN cv_screenings s ON s.application_id = a.id
   LEFT JOIN hr_approvals h ON h.application_id = a.id
-  WHERE json_extract(s.result, '$.matchedCount') * 100 >= json_extract(s.result, '$.total') * 80
+  WHERE ((s.result::jsonb ->> 'matchedCount')::integer) * 100 >= ((s.result::jsonb ->> 'total')::integer) * 80
 `;
-const talentList = db.prepare(talentSql + " ORDER BY a.id DESC");
-const approveCandidate = db.prepare(`
-  INSERT OR IGNORE INTO hr_approvals (application_id)
+const talentList = prepare(talentSql + " ORDER BY a.id DESC");
+const approveCandidate = prepare(`
+  INSERT INTO hr_approvals (application_id)
   SELECT application_id FROM cv_screenings WHERE application_id = ?
-    AND json_extract(result, '$.matchedCount') * 100 = json_extract(result, '$.total') * 80
+    AND ((result::jsonb ->> 'matchedCount')::integer) * 100 = ((result::jsonb ->> 'total')::integer) * 80
+  ON CONFLICT (application_id) DO NOTHING
 `);
 
 // The mail sender records a row after the provider accepts the relevant email.
-db.exec(`
-  CREATE TABLE IF NOT EXISTS screening_email_receipts (
-    application_id INTEGER NOT NULL REFERENCES applications(id),
-    kind TEXT NOT NULL CHECK(kind IN ('candidate_pass','hr_pass','candidate_fail')),
-    sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY(application_id, kind)
-  )
-`);
 
-const mailedApplications = db.prepare(`
+
+const mailedApplications = prepare(`
   SELECT a.id, a.name, a.source, s.result, h.approved_at,
-         max(r.kind = 'candidate_pass') AS candidate_pass,
-         max(r.kind = 'hr_pass') AS hr_pass,
-         max(r.kind = 'candidate_fail') AS candidate_fail
+         bool_or(r.kind = 'candidate_pass') AS candidate_pass,
+         bool_or(r.kind = 'hr_pass') AS hr_pass,
+         bool_or(r.kind = 'candidate_fail') AS candidate_fail
   FROM screening_email_receipts r
   JOIN applications a ON a.id = r.application_id
   JOIN cv_screenings s ON s.application_id = a.id
   LEFT JOIN hr_approvals h ON h.application_id = a.id
-  GROUP BY a.id
+  GROUP BY a.id, s.result, h.approved_at
   ORDER BY max(r.sent_at) DESC, a.id DESC
 `);
 
@@ -744,7 +692,7 @@ app.use("/ai-manager", (req, res, next) => {
   next();
 });
 
-app.get("/ai-manager", (_req, res) => {
+app.get("/ai-manager", async (_req, res) => {
   res.send(page("AI Manager", `
     <nav><a href="/hr.html">Back to dashboard</a></nav><h1>AI Manager</h1>
     <section class="grid">
@@ -755,9 +703,9 @@ app.get("/ai-manager", (_req, res) => {
 });
 
 const managerBack = '<nav><a href="/ai-manager">Back to AI Manager</a></nav>';
-app.get("/ai-manager/workflow", (req, res) => {
+app.get("/ai-manager/workflow", async (req, res) => {
   const rows = [];
-  for (const entry of mailedApplications.all()) {
+  for (const entry of await mailedApplications.all()) {
     const outcome = screeningOutcome(entry);
     const passed = outcome === "passed";
     const complete = passed ? entry.candidate_pass && entry.hr_pass :
@@ -775,11 +723,11 @@ app.get("/ai-manager/workflow", (req, res) => {
     <div class="workflow-list">${rows.join("")}</div>`));
 });
 
-function talentPage(req, res, approvalOnly) {
+async function talentPage(req, res, approvalOnly) {
   const session = getSession(req);
   const title = approvalOnly ? "HR Approval" : "Talent Pool";
   const cards = [];
-  for (const row of talentList.all()) {
+  for (const row of await talentList.all()) {
     const result = JSON.parse(row.result);
     const boundary = result.matchedCount * 100 === result.total * 80;
     const awaiting = boundary && !row.approved_at;
@@ -801,20 +749,37 @@ function talentPage(req, res, approvalOnly) {
       approvalOnly ? '<p>No candidates are awaiting HR approval.</p>' : '<p>No candidates in the talent pool yet.</p>'}`));
 }
 
-app.get("/ai-manager/talent", (req, res) => talentPage(req, res, false));
-app.get("/ai-manager/approval", (req, res) => talentPage(req, res, true));
-app.post("/ai-manager/approve/:id", requireHrAction, (req, res) => {
+app.get("/ai-manager/talent", async (req, res) => talentPage(req, res, false));
+app.get("/ai-manager/approval", async (req, res) => talentPage(req, res, true));
+app.post("/ai-manager/approve/:id", requireHrAction, async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) return res.sendStatus(400);
-  approveCandidate.run(id);
+  await approveCandidate.run(id);
   res.redirect(303, "/ai-manager/talent");
 });
 
 app.use(express.static(path.join(__dirname, "public")));
 
-app.listen(PORT, "localhost", () => {
-  require("./onehelp-mail").start(db);
-  if (!process.env.GEMINI_API_KEY) console.log("CV screening awaits GEMINI_API_KEY.");
-  void screenPendingApplications();
-  console.log(`OneHelp HR is running at http://localhost:${PORT}`);
+async function start() {
+  await initializeDatabase();
+
+  app.listen(PORT, "0.0.0.0", () => {
+    require("./onehelp-mail").start();
+    if (!process.env.GEMINI_API_KEY) {
+      console.log("CV screening awaits GEMINI_API_KEY.");
+    }
+
+    void screenPendingApplications();
+
+    setInterval(() => {
+      void screenPendingApplications();
+    }, 15000).unref();
+
+    console.log("OneHelp HR is running on port " + PORT);
+  });
+}
+
+start().catch(error => {
+  console.error("Startup failed:", error.message);
+  process.exit(1);
 });
