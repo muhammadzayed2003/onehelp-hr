@@ -164,7 +164,7 @@ function jobDetails(job) {
   const skills = escapeHtml(JSON.parse(job.skills).join(", "));
 
   return `
-    <p class="meta">${location} Ã‚Â· ${type}</p>
+    <p class="meta">${location} &middot; ${type}</p>
     <p class="description">${escapeHtml(job.description)}</p>
     <p><strong>Required skills</strong> ${skills}</p>`;
 }
